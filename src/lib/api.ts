@@ -1,0 +1,177 @@
+import { supabase, callFunction } from "./supabase";
+import type { Account, Draft, Post, VoiceProfile, VoiceSample } from "./types";
+
+async function userId(): Promise<string> {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) throw new Error("Not signed in.");
+  return user.id;
+}
+
+// --- accounts --------------------------------------------------------------
+
+export async function listAccounts(): Promise<Account[]> {
+  const { data, error } = await supabase
+    .from("accounts")
+    .select("id, platform, handle, instance, is_active, last_ok_at, last_error")
+    .order("created_at");
+  if (error) throw error;
+  return data as Account[];
+}
+
+export function connectAccount(input: {
+  platform: string;
+  handle: string;
+  instance: string;
+  secret: string;
+}) {
+  return callFunction<{ account: Account }>("save-account", input);
+}
+
+export async function removeAccount(id: string): Promise<void> {
+  const { error } = await supabase.from("accounts").delete().eq("id", id);
+  if (error) throw error;
+}
+
+// --- posts -----------------------------------------------------------------
+
+export async function listPosts(): Promise<Post[]> {
+  const { data, error } = await supabase
+    .from("posts")
+    .select(
+      "id, body, status, origin, scheduled_at, posted_at, created_at, " +
+        "deliveries(id, post_id, account_id, status, remote_url, error, attempts)",
+    )
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) throw error;
+  // The embedded deliveries() select defeats supabase-js's inferred row type,
+  // so we assert the shape we know the query returns.
+  return data as unknown as Post[];
+}
+
+/**
+ * Saves a post as a draft. Nothing here can publish -- a draft becomes
+ * publishable only via schedulePost, which is a separate deliberate step.
+ */
+export async function createDraft(
+  body: string,
+  origin: "human" | "ai" = "human",
+): Promise<Post> {
+  const { data, error } = await supabase
+    .from("posts")
+    .insert({ user_id: await userId(), body, origin, status: "draft" })
+    .select("id, body, status, origin, scheduled_at, posted_at, created_at")
+    .single();
+  if (error) throw error;
+  return data as Post;
+}
+
+export async function updateDraft(id: string, body: string): Promise<void> {
+  const { error } = await supabase
+    .from("posts")
+    .update({ body })
+    .eq("id", id)
+    .eq("status", "draft");
+  if (error) throw error;
+}
+
+/**
+ * The approval gate. Marks the post scheduled and creates one delivery row per
+ * target account. After this the scheduler will publish it at the given time.
+ */
+export async function schedulePost(
+  postId: string,
+  accountIds: string[],
+  when: Date,
+): Promise<void> {
+  if (!accountIds.length) throw new Error("Pick at least one account.");
+  if (when.getTime() < Date.now() - 60_000) {
+    throw new Error("That time is in the past.");
+  }
+
+  const { error: deliveryError } = await supabase
+    .from("deliveries")
+    .upsert(
+      accountIds.map((account_id) => ({ post_id: postId, account_id })),
+      { onConflict: "post_id,account_id" },
+    );
+  if (deliveryError) throw deliveryError;
+
+  const { error } = await supabase
+    .from("posts")
+    .update({
+      status: "scheduled",
+      approved_at: new Date().toISOString(),
+      scheduled_at: when.toISOString(),
+    })
+    .eq("id", postId);
+  if (error) throw error;
+}
+
+export async function cancelPost(postId: string): Promise<void> {
+  const { error } = await supabase
+    .from("posts")
+    .update({ status: "draft", scheduled_at: null })
+    .eq("id", postId)
+    .eq("status", "scheduled");
+  if (error) throw error;
+}
+
+export async function deletePost(postId: string): Promise<void> {
+  const { error } = await supabase.from("posts").delete().eq("id", postId);
+  if (error) throw error;
+}
+
+// --- voice -----------------------------------------------------------------
+
+export async function getVoiceProfile(): Promise<VoiceProfile | null> {
+  const { data, error } = await supabase
+    .from("voice_profile")
+    .select("summary, sample_count, updated_at")
+    .maybeSingle();
+  if (error) throw error;
+  return data as VoiceProfile | null;
+}
+
+export async function listSamples(): Promise<VoiceSample[]> {
+  const { data, error } = await supabase
+    .from("voice_samples")
+    .select("id, content, note, source, created_at")
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return data as VoiceSample[];
+}
+
+export async function addSample(
+  content: string,
+  source: "approved_post" | "pasted" = "pasted",
+  note?: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from("voice_samples")
+    .insert({ user_id: await userId(), content, source, note: note ?? null });
+  if (error) throw error;
+}
+
+export async function removeSample(id: string): Promise<void> {
+  const { error } = await supabase.from("voice_samples").delete().eq("id", id);
+  if (error) throw error;
+}
+
+export function refreshVoiceProfile() {
+  return callFunction<{ summary: string; sampleCount: number }>(
+    "refresh-voice",
+    {},
+  );
+}
+
+export function generateDrafts(input: {
+  brief: string;
+  platform: string;
+  count: number;
+}) {
+  return callFunction<{ drafts: Draft[]; sampleCount: number; voiceReady: boolean }>(
+    "generate-draft",
+    input,
+  );
+}

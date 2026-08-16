@@ -1,0 +1,158 @@
+// Runs every minute (via pg_cron -> see supabase/cron.sql) and publishes any
+// post whose scheduled time has arrived.
+//
+// This is the only code path that actually posts to a real account. It never
+// invents content: it publishes rows that are already status='scheduled',
+// which only happens after an explicit approval in the UI.
+
+import { adminClient, corsHeaders, json } from "../_shared/util.ts";
+import * as bluesky from "../_shared/bluesky.ts";
+import * as mastodon from "../_shared/mastodon.ts";
+
+const MAX_ATTEMPTS = 3;
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+
+  // The cron job passes the scheduler secret so a random caller can't drive it.
+  const expected = Deno.env.get("SCHEDULER_SECRET");
+  if (expected && req.headers.get("x-scheduler-secret") !== expected) {
+    return json({ error: "unauthorized" }, 401);
+  }
+
+  const db = adminClient();
+
+  const { data: due, error } = await db
+    .from("posts")
+    .select("id, user_id, body")
+    .eq("status", "scheduled")
+    .lte("scheduled_at", new Date().toISOString())
+    .limit(20);
+
+  if (error) return json({ error: error.message }, 500);
+  if (!due?.length) return json({ processed: 0 });
+
+  const summary: unknown[] = [];
+
+  for (const post of due) {
+    // Claim the row first so an overlapping run can't publish it twice.
+    const { data: claimed } = await db
+      .from("posts")
+      .update({ status: "posting" })
+      .eq("id", post.id)
+      .eq("status", "scheduled")
+      .select("id");
+
+    if (!claimed?.length) continue;
+
+    const { data: deliveries } = await db
+      .from("deliveries")
+      .select("id, account_id, status, attempts")
+      .eq("post_id", post.id)
+      .neq("status", "sent");
+
+    let anyFailed = false;
+
+    for (const delivery of deliveries ?? []) {
+      const { data: account } = await db
+        .from("accounts")
+        .select("id, platform, handle, instance")
+        .eq("id", delivery.account_id)
+        .single();
+
+      const { data: secretRow } = await db
+        .from("account_secrets")
+        .select("secret")
+        .eq("account_id", delivery.account_id)
+        .single();
+
+      if (!account || !secretRow) {
+        anyFailed = true;
+        await db.from("deliveries").update({
+          status: "failed",
+          error: "Account or credential is missing. Reconnect it in Accounts.",
+          attempts: delivery.attempts + 1,
+        }).eq("id", delivery.id);
+        continue;
+      }
+
+      try {
+        let remoteId: string;
+        let remoteUrl: string;
+
+        if (account.platform === "bluesky") {
+          const out = await bluesky.post(
+            account.instance,
+            account.handle,
+            secretRow.secret,
+            post.body,
+          );
+          remoteId = out.remoteId;
+          remoteUrl = out.remoteUrl;
+          if (out.did) {
+            await db.from("accounts").update({ remote_did: out.did }).eq("id", account.id);
+          }
+        } else {
+          const out = await mastodon.post(
+            account.instance,
+            secretRow.secret,
+            post.body,
+            delivery.id,
+          );
+          remoteId = out.remoteId;
+          remoteUrl = out.remoteUrl;
+        }
+
+        await db.from("deliveries").update({
+          status: "sent",
+          remote_id: remoteId,
+          remote_url: remoteUrl,
+          error: null,
+          attempts: delivery.attempts + 1,
+          sent_at: new Date().toISOString(),
+        }).eq("id", delivery.id);
+
+        await db.from("accounts").update({
+          last_ok_at: new Date().toISOString(),
+          last_error: null,
+        }).eq("id", account.id);
+
+        summary.push({ post: post.id, account: account.handle, ok: true });
+      } catch (err) {
+        anyFailed = true;
+        const message = err instanceof Error ? err.message : String(err);
+        const attempts = delivery.attempts + 1;
+
+        await db.from("deliveries").update({
+          // Keep it pending so the next run retries, until we give up.
+          status: attempts >= MAX_ATTEMPTS ? "failed" : "pending",
+          error: message,
+          attempts,
+        }).eq("id", delivery.id);
+
+        await db.from("accounts").update({ last_error: message }).eq("id", account.id);
+        summary.push({ post: post.id, account: account.handle, ok: false, error: message });
+      }
+    }
+
+    const { data: remaining } = await db
+      .from("deliveries")
+      .select("id")
+      .eq("post_id", post.id)
+      .eq("status", "pending");
+
+    if (remaining?.length) {
+      // Something is retryable -- put it back in the queue for the next run.
+      await db.from("posts").update({ status: "scheduled" }).eq("id", post.id);
+    } else {
+      await db.from("posts").update({
+        status: anyFailed ? "failed" : "posted",
+        posted_at: new Date().toISOString(),
+      }).eq("id", post.id);
+    }
+  }
+
+  return json({ processed: due.length, results: summary });
+});
