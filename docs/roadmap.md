@@ -151,17 +151,52 @@ other feature down.
 
 ---
 
-## Open questions
+## Decisions taken
 
-1. **Who is this for?** A personal tool for your own accounts and a product
-   other people log into are different products with different legal,
-   architectural, and approval requirements. Almost every decision below the
-   surface depends on this answer.
-2. **Which platforms do you actually post to?** The spec lists seven. Chasing
-   all seven at once means seven approval processes in flight and none of them
-   finished.
-3. **Native app, or web only?** Notification publishing needs push
-   notifications, which needs at minimum a mobile web app with service-worker
-   push — and for iOS, realistically a real app.
-4. **Storage budget.** A media library with video is the one part of this with
-   real running costs. Worth knowing the ceiling before designing around it.
+**This is a personal tool, for accounts we own.** Single user, no sign-ups.
+That settles the approval question — Path A throughout — and removes a large
+share of the spec outright.
+
+**Instagram is the next platform**, after Bluesky is proven end to end.
+
+### What the personal-tool decision removes
+
+These exist to coordinate work between people. With one person they are pure
+overhead, and building them would slow down everything that matters. Dropped
+unless the decision changes:
+
+| Spec section | Status |
+| --- | --- |
+| §3 Workspaces, Access Groups | ✂️ Dropped — RLS on one user already does this |
+| §46 Roles and permissions | ✂️ Dropped — one user, all permissions |
+| §47 Approval workflow | ✂️ Dropped — you approving your own post is just the approve button |
+| §74 Audit log | ✂️ Dropped — the post history already is the log |
+| §48 Social inbox | ✂️ Deferred — a separate product, and needs its own API permissions |
+| §4 Social Sets | 🔄 Simplified — a flat account list covers one person's needs |
+| §18 Multi-step composer | 🔄 Simplified — per-destination tabs, not a wizard |
+
+Roughly a third of the spec, gone. What's left gets built properly instead.
+
+### Still open
+
+1. **Native app, or web only?** Notification publishing needs push, which
+   needs at minimum service-worker web push — and on iOS, realistically a
+   real app. Decide when TikTok or Instagram Stories become the goal, not
+   before.
+2. **Storage budget.** A media library holding video is the one piece with
+   real running cost. Worth setting a ceiling before designing around it.
+
+### Instagram prerequisites
+
+These are the long pole and can be sorted at any time, independently of the
+code:
+
+1. The Instagram account must be **Business** or **Creator**, not Personal.
+2. It must be **linked to a Facebook Page** — a Page you own; it does not
+   need to be used for anything.
+3. A **Meta developer account** at developers.facebook.com.
+4. An app, with yourself as admin, kept in **development mode** — which is
+   exactly what lets it act on accounts you administer without App Review.
+
+Steps 1 and 2 involve waiting on Instagram and Facebook rather than on us,
+which is why they're worth starting early.
