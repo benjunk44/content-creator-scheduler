@@ -1,0 +1,167 @@
+# Roadmap
+
+This turns the full product spec into something sequenced and honest: what
+exists, what's blocked by things outside our control, and what order the rest
+should happen in.
+
+The spec describes a product in the shape of Later / Hootsuite / Planoly.
+Those are companies with engineering teams and years of work behind them.
+Nothing here says it can't be built — but the sequencing matters enormously,
+and the hard part is not the code.
+
+---
+
+## The binding constraint: platform access, not engineering
+
+Every destination platform in the spec requires an approved developer app
+before it will accept a post over its API. That approval — not the adapter
+code — is what determines whether a platform is reachable. Each adapter is
+roughly a few hundred lines; getting permission to use it can take weeks and
+sometimes isn't available at all.
+
+There are two very different paths through this, and which one applies changes
+everything:
+
+**Path A — posting only to accounts you own.** Most platforms let an app in
+development/sandbox mode act on accounts that hold a role on that app
+(admin, developer, tester). Since you own the accounts, you can grant
+yourself those roles. This skips full App Review entirely for several
+platforms.
+
+**Path B — other people's accounts.** This requires full App Review: a
+privacy policy, terms of service, a verified business entity, a demo video,
+and a review cycle that can be rejected. This is a company-shaped
+undertaking, not a weekend one.
+
+### Per-platform read
+
+Verify each of these before committing time — platform policies change often,
+and this table is a snapshot, not a guarantee.
+
+| Platform | Path A (own accounts) | Notes |
+| --- | --- | --- |
+| **Bluesky** | ✅ Shipped | No approval of any kind. App passwords only. |
+| **Mastodon** | ✅ Shipped | Self-issued token on your own instance. |
+| **Instagram** | 🟡 Likely workable | Needs a Meta app + an IG Business/Creator account linked to a Facebook Page. Dev mode covers accounts you administer. Publishing permission is the gate. |
+| **Facebook Pages** | 🟡 Likely workable | Same Meta app. Pages only — personal profiles are not publishable by API. |
+| **Threads** | 🟡 Likely workable | Threads API, authenticated through Instagram identity. Newest of the Meta set; expect rough edges. |
+| **Pinterest** | 🟡 Likely workable | Has a trial-access tier that covers your own boards. |
+| **YouTube Shorts** | 🟡 Workable but quota-bound | A video upload costs ~1600 quota units against a default daily allowance of 10,000 — roughly six uploads a day before an audit is needed. Fine for personal use. |
+| **TikTok** | 🔴 Partly blocked | The Content Posting API works unaudited, but unaudited apps can only post content restricted to private/self-view. Public posting needs an audit. This is why mature products fall back to notification publishing. |
+| **Snapchat** | 🔴 Effectively closed | Publishing access is partner-gated. Not realistically obtainable for an individual. |
+
+**What this means in practice:** the spec's notification-publishing path
+(§24) is not a nice-to-have fallback. For TikTok and for most native
+Instagram features — music, stickers, polls, effects — it is the *only*
+route. The spec is right to treat that as a first-class product concept
+rather than an error state.
+
+---
+
+## What already exists
+
+More of the spec's foundation is in place than it looks, because the central
+abstraction was built in from the start.
+
+| Spec section | Status |
+| --- | --- |
+| §7 Canonical post model | ✅ `posts` (the content) → `deliveries` (one row per destination) |
+| §67 Platform adapter contract | ✅ `supabase/functions/_shared/{bluesky,mastodon}.ts` |
+| §33 Scheduling engine | ✅ `pg_cron` → `run-scheduler`, durable, survives restarts |
+| §34 Idempotency | ✅ Status-claim on the post row; idempotency key on Mastodon sends |
+| §35 Retry strategy | ✅ 3 attempts, then a terminal failure with the real error |
+| §36 Failed posts | ✅ Per-delivery error surfaced in the UI, not a raw dump |
+| §37 Post statuses | 🟡 6 of 10 states; missing approval and notification states |
+| §64 Security | ✅ OAuth-style scoped credentials, secrets isolated from the browser, RLS, no passwords stored |
+| §85 No browser automation | ✅ Official APIs only |
+| §19 AI caption writer | ✅ Plus the voice-profile system, which the spec doesn't have |
+
+The gap between what's here and §87's diagram is real but structural rather
+than architectural — the shape is already right.
+
+---
+
+## The first schema change the spec forces
+
+Right now a `delivery` is a pointer: which post, which account. The spec's
+core requirement — a different caption, different media, and a different post
+type per destination — means deliveries need to carry their own content:
+
+```
+deliveries
+  + caption_override    text        -- null = inherit from the post
+  + media_ids           uuid[]
+  + post_type           text        -- image | video | reel | story | carousel
+  + first_comment       text
+  + alt_text            text
+```
+
+That single change is what turns the current one-body-many-targets model into
+the spec's ContentItem → per-platform Post model. Everything downstream —
+per-platform composer, capability-driven UI, validation — depends on it.
+
+---
+
+## The capability matrix (§6) should land early
+
+Cheap to build, and it stops platform rules from being scattered through the
+code. A `platform_capabilities` table keyed by platform + account type +
+post type, holding limits and supported features, means adding a platform
+becomes configuration plus one adapter file — not edits across the UI.
+
+Adopt this before the third platform, not after the fifth.
+
+---
+
+## Suggested order
+
+Deliberately different from the spec's §83, because it front-loads the things
+that are cheap and unblock everything else, and defers the things that need
+outside approval.
+
+**Now — finish what's running**
+End-to-end proof on Bluesky: schedule, publish, verify, collect voice samples.
+A pipeline proven on one platform is proven for all of them.
+
+**Next — deepen before widening**
+Per-destination customization (the schema change above), the capability
+matrix, drafts and editing, a calendar view, media library with upload to
+Supabase Storage. All achievable, none gated by anyone else.
+
+**Then — one hard platform**
+Instagram, via a Meta developer app in development mode. This is the real
+test of Path A. If it works, Facebook and Threads follow on the same app with
+much less effort.
+
+**After that — notification publishing**
+Needed for TikTok and for native Instagram features. Requires a mobile
+wrapper or at minimum a mobile web push flow. Substantial, and the point at
+which "web app" stops being sufficient.
+
+**Later — measurement**
+Analytics ingestion, best-time-to-post, link-in-bio. All depend on having
+published a meaningful volume first; recommendations built on ten posts are
+noise.
+
+**Only if this becomes a product for other people**
+Workspaces, access groups, roles, approval workflows, audit log, social
+inbox. These exist to solve coordination problems between people. For one
+person they are pure overhead — and building them early would slow every
+other feature down.
+
+---
+
+## Open questions
+
+1. **Who is this for?** A personal tool for your own accounts and a product
+   other people log into are different products with different legal,
+   architectural, and approval requirements. Almost every decision below the
+   surface depends on this answer.
+2. **Which platforms do you actually post to?** The spec lists seven. Chasing
+   all seven at once means seven approval processes in flight and none of them
+   finished.
+3. **Native app, or web only?** Notification publishing needs push
+   notifications, which needs at minimum a mobile web app with service-worker
+   push — and for iOS, realistically a real app.
+4. **Storage budget.** A media library with video is the one part of this with
+   real running costs. Worth knowing the ceiling before designing around it.
