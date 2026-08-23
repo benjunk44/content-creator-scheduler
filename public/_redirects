@@ -1,0 +1,4 @@
+# Single-page app: every route is handled by React Router in index.html.
+# Without this, refreshing on /queue or opening a link to /voice returns a 404
+# from the host, because no such file exists on disk.
+/*    /index.html   200

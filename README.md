@@ -82,7 +82,25 @@ your publisher. Generate one with `openssl rand -hex 32`.
 
 ### 4. Edge functions
 
-Install the Supabase CLI, then:
+These deploy from GitHub — set it up once, then never think about it again.
+
+Add two repository secrets under **Settings → Secrets and variables →
+Actions → New repository secret**:
+
+| Name | Where to get it |
+| --- | --- |
+| `SUPABASE_ACCESS_TOKEN` | [supabase.com/dashboard/account/tokens](https://supabase.com/dashboard/account/tokens) → Generate new token |
+| `SUPABASE_PROJECT_REF` | Supabase → Project Settings → General → Reference ID |
+
+Then open the **Actions** tab, pick **Deploy edge functions**, and hit **Run
+workflow**. After that it redeploys on every push that touches
+`supabase/functions/`.
+
+`run-scheduler` deploys with `--no-verify-jwt` because cron calls it, not a
+signed-in user; it authenticates with `SCHEDULER_SECRET` instead.
+
+<details>
+<summary>Deploying by hand instead</summary>
 
 ```bash
 npx supabase login
@@ -93,8 +111,7 @@ npx supabase functions deploy refresh-voice
 npx supabase functions deploy save-account
 ```
 
-`run-scheduler` uses `--no-verify-jwt` because cron calls it, not a signed-in
-user; it authenticates with `SCHEDULER_SECRET` instead.
+</details>
 
 ### 5. The clock
 
@@ -109,7 +126,41 @@ select jobname, schedule, active from cron.job;
 select * from cron.job_run_details order by start_time desc limit 10;
 ```
 
-### Run it
+### 6. Put it on the web
+
+The database and scheduler already run in the cloud, but the app itself needs
+hosting before your phone can open it. Cloudflare Pages is free and deploys
+straight from this repo.
+
+At [dash.cloudflare.com](https://dash.cloudflare.com) → **Workers & Pages** →
+**Create** → **Pages** → **Connect to Git**, pick this repository, then set:
+
+| Setting | Value |
+| --- | --- |
+| Framework preset | Vite |
+| Build command | `npm run build` |
+| Build output directory | `dist` |
+
+Under **Environment variables**, add the same two values from your `.env`:
+
+| Name | Value |
+| --- | --- |
+| `VITE_SUPABASE_URL` | your project URL |
+| `VITE_SUPABASE_ANON_KEY` | your publishable (anon) key |
+
+These get baked into the built JavaScript and are visible to anyone who views
+source. That is expected and safe — Row Level Security is what protects your
+data, not the secrecy of these values. The `service_role` key is the one that
+must never appear here.
+
+Deploy, then open the `*.pages.dev` URL on your phone and use **Add to Home
+Screen**. Every push to `main` rebuilds it automatically.
+
+One last thing: back in Supabase → **Authentication → URL Configuration**, add
+your Pages URL to **Site URL** and **Redirect URLs**, or the email sign-in link
+will bounce you to `localhost`.
+
+### Running it locally
 
 ```bash
 npm run dev
