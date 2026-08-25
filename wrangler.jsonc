@@ -16,6 +16,11 @@
     // React Router owns the URLs, so any path that isn't a real file must
     // still serve index.html. Without this, refreshing on /queue or opening
     // a link to /voice returns a 404.
+    //
+    // This replaces the `/* /index.html 200` rule a public/_redirects file
+    // would carry on Cloudflare Pages. Do not add that file back: Workers
+    // rejects the rule outright, because it normalises `/index.html` to `/`
+    // and then sees the rule matching its own output as an infinite loop.
     "not_found_handling": "single-page-application"
   }
 }
