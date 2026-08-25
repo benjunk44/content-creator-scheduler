@@ -1,0 +1,21 @@
+{
+  // Cloudflare's "Connect to Git" flow now creates a Worker rather than a
+  // Pages project, and a Worker deploys with `npx wrangler deploy`, which
+  // needs this file to know what to publish.
+  //
+  // There is no server-side code here -- the whole app is static files built
+  // by `npm run build`. This is an assets-only Worker.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "content-creator-scheduler",
+  "compatibility_date": "2026-08-01",
+
+  "assets": {
+    // What `npm run build` produces.
+    "directory": "./dist",
+
+    // React Router owns the URLs, so any path that isn't a real file must
+    // still serve index.html. Without this, refreshing on /queue or opening
+    // a link to /voice returns a 404.
+    "not_found_handling": "single-page-application"
+  }
+}
