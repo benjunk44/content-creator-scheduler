@@ -1,10 +1,10 @@
 -- Schedules the publisher to wake up every minute.
 -- Run this AFTER deploying the run-scheduler edge function.
 --
--- Replace the two placeholders below:
---   <PROJECT-REF>       Supabase project ref (Settings → General)
---   <SCHEDULER-SECRET>  the same value you set as the SCHEDULER_SECRET
---                       edge function secret
+-- Before running, scroll down to the cron.schedule block and edit the two
+-- quoted values there: the project ref inside the url, and the secret inside
+-- x-scheduler-secret. Those are the only two things to change, and each
+-- appears exactly once. Everything above them is a comment and is ignored.
 
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
