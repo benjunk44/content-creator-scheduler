@@ -33,6 +33,18 @@ Deno.serve(async (req) => {
   let verifiedHandle = (handle ?? "").trim().replace(/^@/, "");
   let remoteDid: string | null = null;
 
+  // Bluesky identifiers are full domains, and typing the bare username is by
+  // far the most common sign-in failure -- it comes back as a flat 401 that
+  // reads like a wrong password. Complete it rather than bouncing the user.
+  if (
+    platform === "bluesky" &&
+    verifiedHandle &&
+    !verifiedHandle.includes(".") &&
+    service.includes("bsky.social")
+  ) {
+    verifiedHandle = `${verifiedHandle}.bsky.social`;
+  }
+
   try {
     if (platform === "bluesky") {
       if (!verifiedHandle) return json({ error: "Your Bluesky handle is required." }, 400);
@@ -43,9 +55,21 @@ Deno.serve(async (req) => {
       verifiedHandle = await mastodon.verify(service, secret);
     }
   } catch (err) {
-    return json({
-      error: err instanceof Error ? err.message : "Could not verify those credentials.",
-    }, 400);
+    let message = err instanceof Error
+      ? err.message
+      : "Could not verify those credentials.";
+
+    // A 401 here is nearly always the handle format or a real password used
+    // in place of an app password. Say so instead of relaying a bare 401.
+    if (platform === "bluesky" && message.includes("401")) {
+      message =
+        "Bluesky rejected that sign-in. Two usual causes: the handle needs to " +
+        "be the full address (yourname.bsky.social, not yourname), or that is " +
+        "your account password rather than an app password from Settings → " +
+        "Privacy and Security → App Passwords.";
+    }
+
+    return json({ error: message }, 400);
   }
 
   const db = adminClient();

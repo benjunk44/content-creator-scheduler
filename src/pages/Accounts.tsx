@@ -142,6 +142,9 @@ export default function Accounts() {
                 placeholder="you.bsky.social"
                 required
               />
+              <p className="mt-1 text-[11px] text-slate-500">
+                The full address, including <code>.bsky.social</code>
+              </p>
             </div>
           )}
 
