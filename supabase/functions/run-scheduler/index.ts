@@ -11,6 +11,51 @@ import * as mastodon from "../_shared/mastodon.ts";
 
 const MAX_ATTEMPTS = 3;
 
+/**
+ * Pulls each attachment out of the private storage bucket, preserving the
+ * order the post recorded -- a carousel reads differently if it is shuffled.
+ */
+async function loadMedia(
+  db: ReturnType<typeof adminClient>,
+  mediaIds: string[],
+): Promise<bluesky.MediaInput[]> {
+  if (!mediaIds.length) return [];
+
+  const { data: assets, error } = await db
+    .from("media_assets")
+    .select("id, storage_path, mime_type, kind, alt_text, width, height")
+    .in("id", mediaIds);
+
+  if (error) throw new Error(error.message);
+
+  const byId = new Map((assets ?? []).map((a) => [a.id, a]));
+  const out: bluesky.MediaInput[] = [];
+
+  for (const id of mediaIds) {
+    const asset = byId.get(id);
+    if (!asset) throw new Error(`attachment ${id} is no longer in the library`);
+
+    const { data: blob, error: downloadError } = await db.storage
+      .from("media")
+      .download(asset.storage_path);
+
+    if (downloadError || !blob) {
+      throw new Error(downloadError?.message ?? `could not download ${asset.storage_path}`);
+    }
+
+    out.push({
+      bytes: new Uint8Array(await blob.arrayBuffer()),
+      mimeType: asset.mime_type,
+      kind: asset.kind as "image" | "video",
+      altText: asset.alt_text,
+      width: asset.width,
+      height: asset.height,
+    });
+  }
+
+  return out;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -26,7 +71,7 @@ Deno.serve(async (req) => {
 
   const { data: due, error } = await db
     .from("posts")
-    .select("id, user_id, body")
+    .select("id, user_id, body, media_ids")
     .eq("status", "scheduled")
     .lte("scheduled_at", new Date().toISOString())
     .limit(20);
@@ -46,6 +91,22 @@ Deno.serve(async (req) => {
       .select("id");
 
     if (!claimed?.length) continue;
+
+    // Load the attachments once and reuse them across every destination --
+    // downloading the same video per account would be wasteful and slow.
+    let media: bluesky.MediaInput[] = [];
+    try {
+      media = await loadMedia(db, post.media_ids ?? []);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await db.from("deliveries").update({
+        status: "failed",
+        error: `Could not read the attached media: ${message}`,
+      }).eq("post_id", post.id).neq("status", "sent");
+      await db.from("posts").update({ status: "failed" }).eq("id", post.id);
+      summary.push({ post: post.id, ok: false, error: message });
+      continue;
+    }
 
     const { data: deliveries } = await db
       .from("deliveries")
@@ -88,6 +149,7 @@ Deno.serve(async (req) => {
             account.handle,
             secretRow.secret,
             post.body,
+            media,
           );
           remoteId = out.remoteId;
           remoteUrl = out.remoteUrl;
@@ -100,6 +162,7 @@ Deno.serve(async (req) => {
             secretRow.secret,
             post.body,
             delivery.id,
+            media,
           );
           remoteId = out.remoteId;
           remoteUrl = out.remoteUrl;

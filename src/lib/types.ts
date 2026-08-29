@@ -31,6 +31,7 @@ export interface Delivery {
 export interface Post {
   id: string;
   body: string;
+  media_ids: string[];
   status: PostStatus;
   origin: "human" | "ai";
   scheduled_at: string | null;
@@ -51,6 +52,19 @@ export interface VoiceProfile {
   summary: string;
   sample_count: number;
   updated_at: string;
+}
+
+export interface MediaAsset {
+  id: string;
+  storage_path: string;
+  filename: string;
+  mime_type: string;
+  kind: "image" | "video";
+  size_bytes: number;
+  width: number | null;
+  height: number | null;
+  alt_text: string | null;
+  created_at: string;
 }
 
 export interface Draft {

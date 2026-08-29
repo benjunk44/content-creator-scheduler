@@ -7,10 +7,38 @@
 
 export const BLUESKY_LIMIT = 300;
 
+// Bluesky rejects blobs over roughly 1 MB for images. Videos go up to 50 MB,
+// though the platform is stricter about codecs than about size.
+export const BLUESKY_IMAGE_BYTES = 1_000_000;
+export const BLUESKY_VIDEO_BYTES = 50_000_000;
+export const BLUESKY_MAX_IMAGES = 4;
+
+export interface MediaInput {
+  bytes: Uint8Array;
+  mimeType: string;
+  kind: "image" | "video";
+  altText?: string | null;
+  width?: number | null;
+  height?: number | null;
+}
+
 interface Session {
   did: string;
   accessJwt: string;
   handle: string;
+}
+
+function base(service: string): string {
+  return service.replace(/\/$/, "");
+}
+
+function describe(status: number, body: string, method: string): string {
+  let detail = body;
+  try {
+    const parsed = JSON.parse(body);
+    detail = parsed.message ?? parsed.error ?? body;
+  } catch { /* keep raw text */ }
+  return `Bluesky ${method} failed (${status}): ${detail}`;
 }
 
 async function xrpc(
@@ -19,7 +47,7 @@ async function xrpc(
   body: unknown,
   token?: string,
 ): Promise<Record<string, unknown>> {
-  const res = await fetch(`${service.replace(/\/$/, "")}/xrpc/${method}`, {
+  const res = await fetch(`${base(service)}/xrpc/${method}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -29,15 +57,7 @@ async function xrpc(
   });
 
   const text = await res.text();
-  if (!res.ok) {
-    // Bluesky returns {error, message}; fall back to the raw body.
-    let detail = text;
-    try {
-      const parsed = JSON.parse(text);
-      detail = parsed.message ?? parsed.error ?? text;
-    } catch { /* keep raw text */ }
-    throw new Error(`Bluesky ${method} failed (${res.status}): ${detail}`);
-  }
+  if (!res.ok) throw new Error(describe(res.status, text, method));
   return text ? JSON.parse(text) : {};
 }
 
@@ -55,6 +75,34 @@ export async function login(
     accessJwt: out.accessJwt as string,
     handle: out.handle as string,
   };
+}
+
+/** Uploads raw bytes and returns the blob reference to embed in a record. */
+async function uploadBlob(
+  service: string,
+  token: string,
+  media: MediaInput,
+): Promise<unknown> {
+  const cap = media.kind === "image" ? BLUESKY_IMAGE_BYTES : BLUESKY_VIDEO_BYTES;
+  if (media.bytes.byteLength > cap) {
+    throw new Error(
+      `That ${media.kind} is ${(media.bytes.byteLength / 1_000_000).toFixed(1)} MB; ` +
+        `Bluesky accepts up to ${(cap / 1_000_000).toFixed(1)} MB. Compress it and try again.`,
+    );
+  }
+
+  const res = await fetch(`${base(service)}/xrpc/com.atproto.repo.uploadBlob`, {
+    method: "POST",
+    headers: {
+      "content-type": media.mimeType,
+      authorization: `Bearer ${token}`,
+    },
+    body: media.bytes,
+  });
+
+  const text = await res.text();
+  if (!res.ok) throw new Error(describe(res.status, text, "uploadBlob"));
+  return JSON.parse(text).blob;
 }
 
 // Bluesky stores link ranges as byte offsets into the UTF-8 text, so plain
@@ -78,6 +126,49 @@ function linkFacets(text: string) {
   return facets;
 }
 
+async function buildEmbed(
+  service: string,
+  token: string,
+  media: MediaInput[],
+): Promise<unknown | undefined> {
+  if (!media.length) return undefined;
+
+  const videos = media.filter((m) => m.kind === "video");
+  if (videos.length) {
+    // Bluesky carries one video per post and will not mix video with images.
+    if (media.length > 1) {
+      throw new Error(
+        "Bluesky allows a single video on its own -- not alongside other media.",
+      );
+    }
+    const blob = await uploadBlob(service, token, videos[0]);
+    return {
+      $type: "app.bsky.embed.video",
+      video: blob,
+      ...(videos[0].altText ? { alt: videos[0].altText } : {}),
+    };
+  }
+
+  if (media.length > BLUESKY_MAX_IMAGES) {
+    throw new Error(
+      `Bluesky accepts up to ${BLUESKY_MAX_IMAGES} images; this post has ${media.length}.`,
+    );
+  }
+
+  const images = [];
+  for (const item of media) {
+    const blob = await uploadBlob(service, token, item);
+    images.push({
+      image: blob,
+      alt: item.altText ?? "",
+      ...(item.width && item.height
+        ? { aspectRatio: { width: item.width, height: item.height } }
+        : {}),
+    });
+  }
+  return { $type: "app.bsky.embed.images", images };
+}
+
 export interface PostResult {
   remoteId: string;
   remoteUrl: string;
@@ -89,6 +180,7 @@ export async function post(
   identifier: string,
   appPassword: string,
   text: string,
+  media: MediaInput[] = [],
 ): Promise<PostResult> {
   if ([...text].length > BLUESKY_LIMIT) {
     throw new Error(
@@ -97,6 +189,7 @@ export async function post(
   }
 
   const session = await login(service, identifier, appPassword);
+  const embed = await buildEmbed(service, session.accessJwt, media);
   const facets = linkFacets(text);
 
   const out = await xrpc(
@@ -110,6 +203,7 @@ export async function post(
         text,
         createdAt: new Date().toISOString(),
         ...(facets.length ? { facets } : {}),
+        ...(embed ? { embed } : {}),
       },
     },
     session.accessJwt,

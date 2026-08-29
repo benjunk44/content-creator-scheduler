@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import {
   createDraft,
+  deleteMedia,
   generateDrafts,
   listAccounts,
+  mediaUrl,
   schedulePost,
+  uploadMedia,
 } from "../lib/api";
 import { CHAR_LIMITS, charCount } from "../lib/types";
-import type { Account, Draft, Platform } from "../lib/types";
+import type { Account, Draft, MediaAsset, Platform } from "../lib/types";
 
 function defaultWhen(): string {
   const d = new Date(Date.now() + 60 * 60 * 1000);
@@ -23,6 +26,9 @@ export default function Compose() {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [body, setBody] = useState("");
   const [targets, setTargets] = useState<string[]>([]);
+  const [attachments, setAttachments] = useState<MediaAsset[]>([]);
+  const [previews, setPreviews] = useState<Record<string, string>>({});
+  const [uploading, setUploading] = useState(false);
   const [when, setWhen] = useState(defaultWhen);
   const [busy, setBusy] = useState<"generate" | "save" | "schedule" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +47,37 @@ export default function Compose() {
   const limit = CHAR_LIMITS[platform];
   const count = charCount(body);
   const overLimit = count > limit;
+
+  async function onFiles(event: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (!files.length) return;
+
+    setUploading(true);
+    setError(null);
+    try {
+      for (const file of files) {
+        const asset = await uploadMedia(file);
+        setAttachments((prev) => [...prev, asset]);
+        // The bucket is private, so previews need a signed URL.
+        const url = await mediaUrl(asset.storage_path);
+        setPreviews((prev) => ({ ...prev, [asset.id]: url }));
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function onRemoveAttachment(asset: MediaAsset) {
+    setAttachments((prev) => prev.filter((a) => a.id !== asset.id));
+    try {
+      await deleteMedia(asset);
+    } catch {
+      /* the file is already off the post; a stray object is not worth an alert */
+    }
+  }
 
   async function onGenerate() {
     setBusy("generate");
@@ -61,10 +98,11 @@ export default function Compose() {
     setBusy("save");
     setError(null);
     try {
-      await createDraft(body, drafts.length ? "ai" : "human");
+      await createDraft(body, drafts.length ? "ai" : "human", attachments.map((a) => a.id));
       setNotice("Saved to your queue as a draft.");
       setBody("");
       setDrafts([]);
+      setAttachments([]);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -76,11 +114,12 @@ export default function Compose() {
     setBusy("schedule");
     setError(null);
     try {
-      const post = await createDraft(body, drafts.length ? "ai" : "human");
+      const post = await createDraft(body, drafts.length ? "ai" : "human", attachments.map((a) => a.id));
       await schedulePost(post.id, targets, new Date(when));
       setNotice(`Scheduled for ${new Date(when).toLocaleString()}.`);
       setBody("");
       setDrafts([]);
+      setAttachments([]);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -166,6 +205,58 @@ export default function Compose() {
           value={body}
           onChange={(e) => setBody(e.target.value)}
         />
+
+        <div className="mt-4">
+          <span className="label">Photos &amp; video</span>
+          <div className="flex flex-wrap gap-2">
+            {attachments.map((asset) => (
+              <div
+                key={asset.id}
+                className="relative h-20 w-20 overflow-hidden rounded-lg border border-slate-700"
+              >
+                {asset.kind === "video"
+                  ? (
+                    <video
+                      src={previews[asset.id]}
+                      className="h-full w-full object-cover"
+                      muted
+                    />
+                  )
+                  : (
+                    <img
+                      src={previews[asset.id]}
+                      alt={asset.filename}
+                      className="h-full w-full object-cover"
+                    />
+                  )}
+                <button
+                  type="button"
+                  aria-label={`Remove ${asset.filename}`}
+                  className="absolute right-0.5 top-0.5 rounded bg-slate-950/80 px-1.5 text-xs text-rose-300"
+                  onClick={() => onRemoveAttachment(asset)}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+
+            <label className="grid h-20 w-20 cursor-pointer place-items-center rounded-lg border border-dashed border-slate-700 text-xs text-slate-500 hover:border-sky-500 hover:text-sky-400">
+              {uploading ? "…" : "+ Add"}
+              <input
+                type="file"
+                accept="image/*,video/*"
+                multiple
+                className="hidden"
+                onChange={onFiles}
+                disabled={uploading}
+              />
+            </label>
+          </div>
+          <p className="mt-1.5 text-[11px] text-slate-500">
+            Bluesky: up to 4 images (1&nbsp;MB each) or one video. A video goes
+            on its own, never mixed with photos.
+          </p>
+        </div>
 
         <div className="mt-4">
           <span className="label">Post to</span>
