@@ -172,7 +172,7 @@ unless the decision changes:
 | §47 Approval workflow | ✂️ Dropped — you approving your own post is just the approve button |
 | §74 Audit log | ✂️ Dropped — the post history already is the log |
 | §48 Social inbox | ✂️ Deferred — a separate product, and needs its own API permissions |
-| §4 Social Sets | 🔄 Simplified — a flat account list covers one person's needs |
+| §4 Social Sets | ↩️ Reinstated as **Profiles** — see below. Dropping this was a mistake: one person with two personas needs it as much as an agency does. |
 | §18 Multi-step composer | 🔄 Simplified — per-destination tabs, not a wizard |
 
 Roughly a third of the spec, gone. What's left gets built properly instead.
@@ -200,3 +200,97 @@ code:
 
 Steps 1 and 2 involve waiting on Instagram and Facebook rather than on us,
 which is why they're worth starting early.
+
+---
+
+## Profiles (reinstates spec §4)
+
+A **Profile** is a named group of social accounts you post to together — the
+spec's Social Set, minus the multi-user machinery. One person running a
+personal account and a business account needs this exactly as much as an
+agency does; the earlier decision to drop it confused "multiple people" with
+"multiple personas".
+
+```
+profiles
+  id, user_id, name, emoji, sort_order, is_default, created_at
+
+accounts      + profile_id      -- an account belongs to exactly one profile
+posts         + profile_id      -- which persona this was written for
+voice_samples + profile_id
+voice_profile   keyed by profile_id, not user_id
+```
+
+The UI change is small: a profile switcher in the header, and Compose,
+Queue, and Accounts all filter to the active one.
+
+**Each profile gets its own voice.** This is the part that matters and the
+reason the change is worth making now rather than later. A voice profile
+built from both personas at once averages them into something that sounds
+like neither. Splitting it later means re-sorting every sample by hand, so
+the `profile_id` column should land before samples start accumulating.
+
+Assumed unless corrected: separate voices per profile, no sharing between
+them.
+
+## Learning from performance
+
+Currently the voice profile learns how you *write*. With post metrics it can
+also learn what *works* — which openings, lengths, topics, and times actually
+performed — and feed that into drafting.
+
+```
+post_metrics
+  post_id, delivery_id, captured_at,
+  likes, reposts, replies, views, follows_attributed
+```
+
+Bluesky exposes engagement counts on a post record, so this is reachable
+today, without waiting on Instagram. Sequence: capture metrics on a schedule
+→ let the voice refresh read them → drafts become "sounds like you, in the
+shape that worked".
+
+This is the genuinely valuable idea underneath Buzzfy's marketing, and it
+costs a table and a cron job rather than a video pipeline.
+
+## Variant testing
+
+Generate several versions of one idea, publish them at different times, and
+let the metrics say which shape wins. The text equivalent of Buzzfy's reel
+variants, and buildable now: Claude already drafts three options per brief.
+
+Needs: a `variant_group_id` on posts so results can be compared as a set.
+
+## Content recycling
+
+Mark a post as evergreen; the scheduler refills empty recurring slots from
+the pool of evergreen posts, oldest-published first, never repeating within a
+configurable window. Pairs with performance data — recycle what performed,
+not merely what exists.
+
+```
+posts + is_evergreen, last_recycled_at, recycle_category
+```
+
+Probably the highest-value feature on this list for one person trying to post
+consistently: it turns a good post into a recurring asset instead of a
+one-off.
+
+## Feed curation
+
+Pull items from RSS feeds as drafting prompts, so "what do I post about"
+starts from a list rather than a blank page. Low effort, but only worth it if
+you share other people's material; skip it if you post original work only.
+
+## Explicitly not building
+
+- **Video variant generation** (re-pacing, re-subtitling, audio swaps) —
+  needs a transcoding pipeline; months of work for a feature that only
+  applies once Instagram is connected.
+- **Trending audio** — licensed audio can only be attached inside
+  Instagram's own app. No API path exists. Notification publishing territory.
+- **Trial Reels automation** — unverified whether Instagram exposes trial
+  reels for API publishing at all. Check before promising.
+- **Follower-growth automation** — the "50K on autopilot" framing. Follower
+  count is not an audience, and tools that chase it tend to drift into
+  behaviour platforms ban.
