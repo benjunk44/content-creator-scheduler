@@ -289,8 +289,51 @@ you share other people's material; skip it if you post original work only.
   applies once Instagram is connected.
 - **Trending audio** — licensed audio can only be attached inside
   Instagram's own app. No API path exists. Notification publishing territory.
-- **Trial Reels automation** — unverified whether Instagram exposes trial
-  reels for API publishing at all. Check before promising.
+- **Video variant generation is the blocker, not Trial Reels.** Corrected
+  from an earlier note here: Trial Reels *are* publishable through the
+  Content Publishing API. What stays out of reach is generating the
+  variants to publish -- see the section below.
 - **Follower-growth automation** — the "50K on autopilot" framing. Follower
   count is not an audience, and tools that chase it tend to drift into
   behaviour platforms ban.
+
+
+---
+
+## Trial Reels — what is actually reachable
+
+Verified against Meta's Content Publishing documentation, replacing an
+earlier "unknown" in this file.
+
+**Publishing works.** A trial reel is an ordinary reel container carrying
+`trial_params` with `graduation_strategy: SS_PERFORMANCE`, published through
+the same two-step call as anything else: `POST /{ig-user-id}/media`, then
+`POST /{ig-user-id}/media_publish`. Instagram shows it only to non-followers.
+
+**Three gates worth knowing before planning around it:**
+
+| Gate | Detail |
+| --- | --- |
+| Follower count | Requires a public account with **1,000+ followers**. Below that there is no feature to publish into. |
+| Collaborators | Not supported on trial reels. |
+| Rate limit | 100 API-published posts per rolling 24 hours across all content types. Daily variants sit far inside this. |
+
+**Splitting the autopilot into its parts**, cheapest first:
+
+1. **Republish a proven reel as a trial reel** — no video processing at all.
+   Take something that performed, send it to a fresh non-follower audience.
+   Needs only the Instagram adapter and the performance data.
+2. **Vary the framing, not the footage** — same video, new caption, new
+   cover frame, new hook text. Most of the testable surface of a reel is
+   not the footage. Still no transcoding.
+3. **Vary the footage** — re-pacing, burned-in subtitles, swapped audio.
+   The expensive one: a transcoding pipeline, and trending audio remains
+   unavailable through any API regardless.
+
+Steps 1 and 2 deliver most of the idea for a fraction of the work. Step 3 is
+where the real engineering sits, and it is not worth matching for a
+single-person tool.
+
+**Prerequisite chain, in order:** Instagram connected → posting works →
+metrics captured → "which reel performed" answerable → recycling → trial
+reels. None of it is reachable until the first link exists.
