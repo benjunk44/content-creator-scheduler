@@ -26,7 +26,13 @@ export default function Accounts() {
 
   function switchPlatform(next: Platform) {
     setPlatform(next);
-    setInstance(next === "bluesky" ? "https://bsky.social" : "");
+    setInstance(
+      next === "bluesky"
+        ? "https://bsky.social"
+        : next === "instagram"
+        ? "https://graph.instagram.com"
+        : "",
+    );
     setSecret("");
     setHandle("");
   }
@@ -106,6 +112,16 @@ export default function Accounts() {
                 time and this app loses access immediately.
               </>
             )
+            : platform === "instagram"
+            ? (
+              <>
+                Needs a <strong className="text-slate-200">Business or Creator</strong>{" "}
+                Instagram account and a long-lived access token with the
+                content-publish permission, created from a Meta developer app
+                in development mode. Instagram can only post photos, carousels
+                and reels, never text on its own.
+              </>
+            )
             : (
               <>
                 On your Mastodon instance: Preferences → Development → New
@@ -128,6 +144,7 @@ export default function Accounts() {
             >
               <option value="bluesky">Bluesky</option>
               <option value="mastodon">Mastodon</option>
+              <option value="instagram">Instagram</option>
             </select>
           </div>
 
@@ -148,6 +165,7 @@ export default function Accounts() {
             </div>
           )}
 
+          {platform !== "instagram" && (
           <div>
             <label className="label" htmlFor="instance">
               {platform === "bluesky" ? "Service URL" : "Instance URL"}
@@ -163,6 +181,7 @@ export default function Accounts() {
               required
             />
           </div>
+          )}
 
           <div>
             <label className="label" htmlFor="secret">

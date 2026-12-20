@@ -59,7 +59,7 @@ Deno.serve(async (req) => {
   ]);
 
   const sampleText = (samples ?? []).map((s, i) => `<sample id="${i + 1}">\n${s.content}\n</sample>`).join("\n\n");
-  const limit = platform === "bluesky" ? 300 : 500;
+  const limit = platform === "bluesky" ? 300 : platform === "instagram" ? 2200 : 500;
 
   // Stable content first so it can be cached across requests; the volatile
   // brief goes in the user turn, after the cache breakpoint.

@@ -8,6 +8,7 @@
 import { adminClient, corsHeaders, json } from "../_shared/util.ts";
 import * as bluesky from "../_shared/bluesky.ts";
 import * as mastodon from "../_shared/mastodon.ts";
+import * as instagram from "../_shared/instagram.ts";
 
 const MAX_ATTEMPTS = 3;
 
@@ -43,7 +44,14 @@ async function loadMedia(
       throw new Error(downloadError?.message ?? `could not download ${asset.storage_path}`);
     }
 
+    // Instagram fetches media from a URL rather than taking uploads. A signed
+    // link keeps the bucket private: it works for an hour, then dies.
+    const { data: signed } = await db.storage
+      .from("media")
+      .createSignedUrl(asset.storage_path, 3600);
+
     out.push({
+      signedUrl: signed?.signedUrl ?? null,
       bytes: new Uint8Array(await blob.arrayBuffer()),
       mimeType: asset.mime_type,
       kind: asset.kind as "image" | "video",
@@ -119,7 +127,7 @@ Deno.serve(async (req) => {
     for (const delivery of deliveries ?? []) {
       const { data: account } = await db
         .from("accounts")
-        .select("id, platform, handle, instance")
+        .select("id, platform, handle, instance, remote_did")
         .eq("id", delivery.account_id)
         .single();
 
@@ -156,6 +164,18 @@ Deno.serve(async (req) => {
           if (out.did) {
             await db.from("accounts").update({ remote_did: out.did }).eq("id", account.id);
           }
+        } else if (account.platform === "instagram") {
+          if (!account.remote_did) {
+            throw new Error("This Instagram account has no stored id. Reconnect it in Accounts.");
+          }
+          const out = await instagram.post(
+            account.remote_did,
+            secretRow.secret,
+            post.body,
+            media,
+          );
+          remoteId = out.remoteId;
+          remoteUrl = out.remoteUrl;
         } else {
           const out = await mastodon.post(
             account.instance,

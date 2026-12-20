@@ -5,6 +5,7 @@
 import { adminClient, corsHeaders, json, requireUser } from "../_shared/util.ts";
 import * as bluesky from "../_shared/bluesky.ts";
 import * as mastodon from "../_shared/mastodon.ts";
+import * as instagram from "../_shared/instagram.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -19,11 +20,15 @@ Deno.serve(async (req) => {
   if (!platform || !secret) {
     return json({ error: "Platform and credential are required." }, 400);
   }
-  if (platform !== "bluesky" && platform !== "mastodon") {
+  if (platform !== "bluesky" && platform !== "mastodon" && platform !== "instagram") {
     return json({ error: `Unsupported platform: ${platform}` }, 400);
   }
 
-  const service = (instance || (platform === "bluesky" ? "https://bsky.social" : ""))
+  const service = (instance || (platform === "bluesky"
+    ? "https://bsky.social"
+    : platform === "instagram"
+    ? "https://graph.instagram.com"
+    : ""))
     .trim()
     .replace(/\/$/, "");
   if (!service) return json({ error: "Instance URL is required." }, 400);
@@ -51,6 +56,10 @@ Deno.serve(async (req) => {
       const session = await bluesky.login(service, verifiedHandle, secret);
       verifiedHandle = session.handle;
       remoteDid = session.did;
+    } else if (platform === "instagram") {
+      const ig = await instagram.verify(secret);
+      verifiedHandle = ig.username;
+      remoteDid = ig.id; // the Instagram account id, needed to publish
     } else {
       verifiedHandle = await mastodon.verify(service, secret);
     }

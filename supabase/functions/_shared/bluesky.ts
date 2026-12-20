@@ -20,6 +20,9 @@ export interface MediaInput {
   altText?: string | null;
   width?: number | null;
   height?: number | null;
+  // Short-lived link to the file, for platforms that fetch media themselves
+  // (Instagram) instead of accepting uploaded bytes.
+  signedUrl?: string | null;
 }
 
 interface Session {

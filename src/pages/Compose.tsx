@@ -152,6 +152,7 @@ export default function Compose() {
           >
             <option value="bluesky">Bluesky · 300</option>
             <option value="mastodon">Mastodon · 500</option>
+            <option value="instagram">Instagram · 2200</option>
           </select>
           <button
             className="btn-primary"

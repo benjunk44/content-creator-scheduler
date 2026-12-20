@@ -1,4 +1,4 @@
-export type Platform = "bluesky" | "mastodon";
+export type Platform = "bluesky" | "mastodon" | "instagram";
 
 export type PostStatus =
   | "draft"
@@ -75,6 +75,7 @@ export interface Draft {
 export const CHAR_LIMITS: Record<Platform, number> = {
   bluesky: 300,
   mastodon: 500,
+  instagram: 2200,
 };
 
 /** Graphemes, not UTF-16 code units -- an emoji is one character. */
