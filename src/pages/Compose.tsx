@@ -27,6 +27,7 @@ export default function Compose() {
   const [body, setBody] = useState("");
   const [targets, setTargets] = useState<string[]>([]);
   const [attachments, setAttachments] = useState<MediaAsset[]>([]);
+  const [instagramTrial, setInstagramTrial] = useState(false);
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [uploading, setUploading] = useState(false);
   const [when, setWhen] = useState(defaultWhen);
@@ -94,11 +95,17 @@ export default function Compose() {
     }
   }
 
+  // Trial Reels are a single video going to Instagram, nothing else.
+  const trialOk =
+    attachments.length === 1 &&
+    attachments[0].kind === "video" &&
+    accounts.some((a) => targets.includes(a.id) && a.platform === "instagram");
+
   async function onSaveDraft() {
     setBusy("save");
     setError(null);
     try {
-      await createDraft(body, drafts.length ? "ai" : "human", attachments.map((a) => a.id));
+      await createDraft(body, drafts.length ? "ai" : "human", attachments.map((a) => a.id), trialOk && instagramTrial);
       setNotice("Saved to your queue as a draft.");
       setBody("");
       setDrafts([]);
@@ -114,7 +121,7 @@ export default function Compose() {
     setBusy("schedule");
     setError(null);
     try {
-      const post = await createDraft(body, drafts.length ? "ai" : "human", attachments.map((a) => a.id));
+      const post = await createDraft(body, drafts.length ? "ai" : "human", attachments.map((a) => a.id), trialOk && instagramTrial);
       await schedulePost(post.id, targets, new Date(when));
       setNotice(`Scheduled for ${new Date(when).toLocaleString()}.`);
       setBody("");
@@ -294,6 +301,17 @@ export default function Compose() {
               </div>
             )}
         </div>
+
+        {trialOk && (
+          <label className="mt-4 flex items-center gap-2 text-sm text-slate-300">
+            <input
+              type="checkbox"
+              checked={instagramTrial}
+              onChange={(e) => setInstagramTrial(e.target.checked)}
+            />
+            Instagram: publish as a Trial Reel (non-followers first)
+          </label>
+        )}
 
         <div className="mt-4">
           <label className="label" htmlFor="when">When</label>

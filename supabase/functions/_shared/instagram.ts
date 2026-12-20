@@ -134,12 +134,28 @@ function checkItem(item: MediaInput, index: number): string {
   return item.signedUrl;
 }
 
+export interface PostOptions {
+  /**
+   * Publish a single video as a Trial Reel: shown only to non-followers
+   * first. Instagram promotes it to followers on its own if it performs
+   * (SS_PERFORMANCE). Promoting one by hand is an in-app step; the API
+   * exposes no call for it. Meta requires a public account with 1,000+
+   * followers, and no collaborators.
+   */
+  trial?: boolean;
+}
+
 export async function post(
   igUserId: string,
   token: string,
   caption: string,
   media: MediaInput[],
+  options: PostOptions = {},
 ): Promise<PostResult> {
+  if (options.trial && !(media.length === 1 && media[0].kind === "video")) {
+    throw new Error("A Trial Reel must be a single video.");
+  }
+
   if ([...caption].length > INSTAGRAM_CAPTION_LIMIT) {
     throw new Error(
       `Caption is ${[...caption].length} characters; Instagram allows ${INSTAGRAM_CAPTION_LIMIT}.`,
@@ -166,7 +182,14 @@ export async function post(
     const only = media[0];
     const url = checkItem(only, 0);
     const created = await call("POST", `${igUserId}/media`, token, only.kind === "video"
-      ? { media_type: "REELS", video_url: url, caption }
+      ? {
+        media_type: "REELS",
+        video_url: url,
+        caption,
+        ...(options.trial
+          ? { trial_params: JSON.stringify({ graduation_strategy: "SS_PERFORMANCE" }) }
+          : {}),
+      }
       : { image_url: url, caption });
     containerId = String(created.id);
     await waitUntilReady(containerId, token);

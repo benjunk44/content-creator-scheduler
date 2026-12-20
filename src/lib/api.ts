@@ -64,6 +64,7 @@ export async function createDraft(
   body: string,
   origin: "human" | "ai" = "human",
   mediaIds: string[] = [],
+  instagramTrial = false,
 ): Promise<Post> {
   const { data, error } = await supabase
     .from("posts")
@@ -73,6 +74,7 @@ export async function createDraft(
       origin,
       status: "draft",
       media_ids: mediaIds,
+      instagram_trial: instagramTrial,
     })
     .select(
       "id, body, media_ids, status, origin, scheduled_at, posted_at, created_at",

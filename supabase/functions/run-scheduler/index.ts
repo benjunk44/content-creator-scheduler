@@ -79,7 +79,7 @@ Deno.serve(async (req) => {
 
   const { data: due, error } = await db
     .from("posts")
-    .select("id, user_id, body, media_ids")
+    .select("id, user_id, body, media_ids, instagram_trial")
     .eq("status", "scheduled")
     .lte("scheduled_at", new Date().toISOString())
     .limit(20);
@@ -173,6 +173,7 @@ Deno.serve(async (req) => {
             secretRow.secret,
             post.body,
             media,
+            { trial: post.instagram_trial === true },
           );
           remoteId = out.remoteId;
           remoteUrl = out.remoteUrl;
