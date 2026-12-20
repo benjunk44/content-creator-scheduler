@@ -337,3 +337,28 @@ single-person tool.
 **Prerequisite chain, in order:** Instagram connected → posting works →
 metrics captured → "which reel performed" answerable → recycling → trial
 reels. None of it is reachable until the first link exists.
+
+---
+
+## Growth rules worth borrowing
+
+Source: a public Instagram carousel by another creator (20 Dec 2026), read
+via a relayed text summary rather than the slides. Her follower numbers are
+self-reported and not consistent with each other (25K to 275K in a year in the
+caption; about 50K in March in the summary), so nothing here depends on them.
+What is useful is the list of seven habits and how each maps to this tool.
+
+| Habit | Where it lands here | Status |
+| --- | --- | --- |
+| 1. Know who you are building for | Content pillars (Europe how-tos, comedy, life abroad) plus an audience-location check in Instagram and YouTube analytics | Pillars agreed; location check pending |
+| 2. Plan the month | Batch-draft a month of ideas by pillar; month-calendar view in the app | Not built |
+| 3. Test everything in trial reels | `instagram_trial` flag, publishes a single video as a Trial Reel | Built. Daily volume is limited by content supply, not the 100-posts/24h API cap |
+| 4. Stop editing your own videos | Script -> ElevenLabs voice -> captioned video pipeline | Burned-in subtitle tool next |
+| 5. Own your distribution | Beacons page with referral links; an email list later | Beacons copy pending |
+| 6. Grade your work every Sunday | Weekly review report built on captured post metrics | Needs metrics capture first |
+| 7. Take the risk even if you get hate | Not a feature | n/a |
+
+Starting volume is a decision for the account owner: this tool can publish
+three trial reels a day, but only if there are three distinct pieces of
+content to test. Variants should change hook text, cover and caption, not
+mirror or re-encode the footage.
